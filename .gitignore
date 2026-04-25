@@ -1,0 +1,31 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+pytest-cache-files-*/
+tmp*/
+*.py[cod]
+*.log
+listify.egg-info/
+media/
+
+# Build and test artifacts
+build/
+dist/
+*.egg-info/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Local/editor/OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# This is a Python project; avoid committing accidental npm artifacts.
+package-lock.json
+node_modules/

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Listify Vinted Details</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root { font-family: Arial, sans-serif; color: #0f172a; background: #f8fafc; }
+    body { margin: 0; padding: 24px; }
+    .card { max-width: 720px; margin: 0 auto; background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 8px 24px rgba(15,23,42,0.08); }
+    h1 { margin-top: 0; }
+    p { color: #475569; }
+    form { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: flex-end; }
+    label { font-size: 14px; color: #334155; display: block; margin-bottom: 4px; }
+    input[type="file"] { padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; width: 100%; }
+    button { border: none; background: linear-gradient(135deg, #2563eb, #0ea5e9); color: #fff; padding: 12px 18px; border-radius: 10px; cursor: pointer; font-weight: 600; transition: transform 0.1s ease, box-shadow 0.1s ease; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 20px rgba(37,99,235,0.25); }
+    .status { margin-top: 16px; color: #dc2626; font-size: 14px; }
+    .output-wrap { margin-top: 16px; }
+    .output-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+    .output-label { font-size: 14px; color: #334155; font-weight: 600; }
+    .copy-btn { background: #0f172a; padding: 10px 14px; }
+    .copy-btn:hover:not(:disabled) { box-shadow: 0 10px 20px rgba(15,23,42,0.2); }
+    textarea.output { width: 100%; box-sizing: border-box; resize: vertical; margin-top: 0; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 16px; border-radius: 10px; min-height: 220px; font: inherit; line-height: 1.5; color: #0f172a; }
+    .preview { margin-top: 12px; max-width: 320px; border-radius: 10px; border: 1px solid #cbd5e1; display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Generate Vinted Listing Details</h1>
+    <p>Upload one image and get a copy-ready details block based on what is visible in the photo.</p>
+    <form id="desc-form">
+      <div>
+        <label for="image">Image *</label>
+        <input id="image" name="image" type="file" accept="image/*" required />
+      </div>
+      <div>
+        <button type="submit" id="submit-btn">Generate Details</button>
+      </div>
+    </form>
+    <img id="preview" class="preview" alt="preview" />
+    <div class="status" id="status"></div>
+    <div class="output-wrap">
+      <div class="output-head">
+        <div class="output-label">Copy into Vinted</div>
+        <button type="button" class="copy-btn" id="copy-btn" disabled>Copy</button>
+      </div>
+      <textarea class="output" id="output" aria-live="polite" readonly placeholder="Your listing details will appear here."></textarea>
+    </div>
+  </div>
+  <script>
+    const form = document.getElementById('desc-form');
+    const statusEl = document.getElementById('status');
+    const outputEl = document.getElementById('output');
+    const previewEl = document.getElementById('preview');
+    const button = document.getElementById('submit-btn');
+    const copyButton = document.getElementById('copy-btn');
+
+    function getTitleHint(file) {
+      if (!file?.name) return 'Listing item';
+      return file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Listing item';
+    }
+
+    function showPreview(file) {
+      if (!file) { previewEl.style.display = 'none'; return; }
+      const reader = new FileReader();
+      reader.onload = e => { previewEl.src = e.target.result; previewEl.style.display = 'block'; };
+      reader.readAsDataURL(file);
+    }
+
+    form.image.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      showPreview(file);
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      statusEl.style.color = '#dc2626';
+      statusEl.textContent = '';
+      outputEl.value = '';
+      copyButton.disabled = true;
+      button.disabled = true;
+      button.textContent = 'Generating...';
+
+      const file = form.image.files?.[0];
+      if (!file) {
+        statusEl.textContent = 'Please choose an image.';
+        button.disabled = false;
+        button.textContent = 'Generate Details';
+        return;
+      }
+
+      const data = new FormData();
+      data.append('title', getTitleHint(file));
+      data.append('image', file);
+
+      try {
+        const res = await fetch('/generate-description', { method: 'POST', body: data });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.detail || 'Request failed');
+        outputEl.value = json.description || '(No details returned)';
+        copyButton.disabled = !outputEl.value.trim();
+      } catch (err) {
+        statusEl.textContent = err.message || String(err);
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Generate Details';
+      }
+    });
+
+    copyButton.addEventListener('click', async () => {
+      if (!outputEl.value.trim()) return;
+      try {
+        await navigator.clipboard.writeText(outputEl.value);
+        statusEl.style.color = '#0f766e';
+        statusEl.textContent = 'Copied to clipboard.';
+      } catch (err) {
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = 'Copy failed. Select the text and copy it manually.';
+      }
+    });
+  </script>
+</body>
+</html>

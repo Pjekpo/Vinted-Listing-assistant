@@ -1,0 +1,45 @@
+title: "Arc'teryx Beta LT Jacket Black"
+description: |
+  Lightweight GORE-TEX shell in black. Minimal wear, stored in smoke-free home.
+  Includes original stuff sack. Tagged size Medium, fits true to size.
+category: tops
+condition: excellent
+brand: "Arc'teryx"
+size: "M"
+color: "Black"
+gender: "Unisex"
+material: "GORE-TEX"
+tags:
+  - techwear
+  - shell
+  - arcteryx
+price: 425.00
+currency: USD
+quantity: 1
+sku: "ARC-BETA-M-BLK-001"
+barcode:
+shipping_options:
+  - service: "UPS Ground"
+    cost: 20.0
+    currency: USD
+    carrier: "UPS"
+    estimated_days: 5
+  - service: "USPS Priority"
+    cost: 18.0
+    currency: USD
+    carrier: "USPS"
+    estimated_days: 3
+returns_policy: "Returns accepted within 14 days; buyer pays return shipping."
+location:
+  city: "Seattle"
+  state: "WA"
+  country: "US"
+  postal_code: "98109"
+images:
+  - uri: "https://example.com/images/beta_front.jpg"
+  - uri: "https://example.com/images/beta_back.jpg"
+  - uri: "https://example.com/images/beta_detail.jpg"
+video_urls: []
+attributes:
+  waterproof: true
+  pit_zips: true

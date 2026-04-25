@@ -1,0 +1,51 @@
+ [build-system]
+ requires = ["setuptools>=67", "wheel"]
+ build-backend = "setuptools.build_meta"
+
+ [project]
+ name = "listify"
+ version = "0.1.0"
+description = "Generate product descriptions from images with a CLI and FastAPI wrapper."
+authors = [{name = "Listify Maintainers", email = "maintainers@example.com"}]
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+keywords = ["ai", "descriptions", "listings", "cli"]
+ classifiers = [
+     "Programming Language :: Python :: 3",
+     "Programming Language :: Python :: 3.11",
+     "License :: OSI Approved :: MIT License",
+     "Development Status :: 3 - Alpha",
+     "Environment :: Console",
+     "Topic :: Internet :: WWW/HTTP",
+ ]
+dependencies = [
+    "pydantic>=2.6,<3",
+    "pydantic-settings>=2.2,<3",
+    "typer>=0.12,<1",
+    "requests>=2.32.5,<3",
+    "python-dotenv>=1.0,<2",
+    "PyYAML>=6.0,<7",
+    "Pillow>=12.1.1,<13",
+    "fastapi>=0.110,<1",
+    "uvicorn>=0.23,<1",
+    "python-multipart>=0.0.22,<0.1",
+    "openai>=1.12,<2",
+    "urllib3>=2.6.3,<3",
+]
+
+ [project.optional-dependencies]
+ dev = [
+     "pytest>=7.4,<8",
+     "pytest-cov>=4.1,<5",
+ ]
+
+ [project.scripts]
+ listify = "listify.cli:app"
+
+ [tool.setuptools.packages.find]
+ include = ["listify*"]
+
+ [tool.pytest.ini_options]
+ testpaths = ["tests"]
+ addopts = "-q"
