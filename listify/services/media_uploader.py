@@ -114,16 +114,3 @@ class MediaUploader:
             new_img = sanitized.copy()
             new_img.info.pop("exif", None)
             new_img.save(path, format=image_format)
-
-
-class S3Uploader:
-    """
-    Placeholder for S3 integration.
-    """
-
-    def __init__(self, bucket: str, base_path: str = "listify/") -> None:
-        self.bucket = bucket
-        self.base_path = base_path
-
-    def upload(self, paths: Iterable[Path]) -> List[str]:
-        raise NotImplementedError("S3 upload is not implemented; provide your own implementation.")

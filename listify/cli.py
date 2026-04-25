@@ -10,7 +10,6 @@ from typing import List, Optional
 import typer
 
 from .logging_conf import set_correlation_id
-from .models.listing import Listing
 from .services.ai import generate_description
 from .utils.io import load_listing
 
