@@ -82,3 +82,7 @@ python -m pytest
 
 ## Examples
 - `examples/example_listing.yaml`: Example listing payload if you want to keep structured data around.
+
+## API tests
+
+Postman collection and Newman runner in [`postman/`](postman/README.md), run by GitHub Actions on every push and pull request.
