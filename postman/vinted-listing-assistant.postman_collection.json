@@ -1,0 +1,1231 @@
+{
+  "info": {
+    "_postman_id": "c9466ea4-a163-5580-897d-fd6ffbb20cd9",
+    "name": "Vinted Listing Assistant API",
+    "description": "Regression tests for the Listify FastAPI service. Run with `python postman/run_api_tests.py`, which starts throwaway servers with the OpenAI key blank so no paid AI call is made. See postman/README.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health and UI",
+      "description": "Smoke checks.",
+      "item": [
+        {
+          "name": "Health check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Reports ok\", () => pm.expect(pm.response.json()).to.eql({ status: \"ok\" }));",
+                  "pm.test(\"Responds in under 500 ms\", () => pm.expect(pm.response.responseTime).to.be.below(500));",
+                  "",
+                  "pm.test(\"Sends the security headers\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"X-Frame-Options\")).to.equal(\"DENY\");",
+                  "    pm.expect(pm.response.headers.get(\"X-Content-Type-Options\")).to.equal(\"nosniff\");",
+                  "    pm.expect(pm.response.headers.get(\"Referrer-Policy\")).to.equal(\"no-referrer\");",
+                  "    pm.expect(pm.response.headers.get(\"Content-Security-Policy\")).to.include(\"frame-ancestors 'none'\");",
+                  "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.equal(\"no-store\");",
+                  "});",
+                  "pm.test(\"Tags the response with a correlation ID\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"X-Correlation-ID\")).to.match(/^[0-9a-f-]{36}$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Browser UI loads",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Serves HTML\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"text/html\"));",
+                  "",
+                  "pm.test(\"Sends the security headers\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"X-Frame-Options\")).to.equal(\"DENY\");",
+                  "    pm.expect(pm.response.headers.get(\"X-Content-Type-Options\")).to.equal(\"nosniff\");",
+                  "    pm.expect(pm.response.headers.get(\"Referrer-Policy\")).to.equal(\"no-referrer\");",
+                  "    pm.expect(pm.response.headers.get(\"Content-Security-Policy\")).to.include(\"frame-ancestors 'none'\");",
+                  "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.equal(\"no-store\");",
+                  "});",
+                  "pm.test(\"Tags the response with a correlation ID\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"X-Correlation-ID\")).to.match(/^[0-9a-f-]{36}$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": []
+            }
+          }
+        },
+        {
+          "name": "API docs are off by default",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/docs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "docs"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Generate description",
+      "description": "POST /generate-description with the OpenAI key blank, so the safe stub text is returned.",
+      "item": [
+        {
+          "name": "From an uploaded photo with brand, condition and tags",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const text = pm.response.json().description;",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Returns a description with every listing field\", () => {",
+                  "    for (const field of [\"Title:\", \"Category:\", \"Item type:\", \"Brand:\", \"Colour:\", \"Condition:\", \"Material:\",",
+                  "                         \"Printed text/logo:\", \"Visible details:\", \"Flaws visible:\", \"Keywords:\", \"Description:\"]) {",
+                  "        pm.expect(text).to.include(field);",
+                  "    }",
+                  "});",
+                  "",
+                  "pm.test(\"Uses the hints that were sent\", () => {",
+                  "    pm.expect(text).to.include(\"Title: Black puffer jacket\");",
+                  "    pm.expect(text).to.include(\"Brand: Uniqlo\");",
+                  "    pm.expect(text).to.include(\"Keywords: winter, insulated\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/generate-description",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "title",
+                  "value": "Black puffer jacket",
+                  "type": "text"
+                },
+                {
+                  "key": "brand",
+                  "value": "Uniqlo",
+                  "type": "text"
+                },
+                {
+                  "key": "condition",
+                  "value": "Very good",
+                  "type": "text"
+                },
+                {
+                  "key": "tags",
+                  "value": "winter, insulated",
+                  "type": "text"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": "fixtures/black-puffer_jacket.png"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Title falls back to the photo's file name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const text = pm.response.json().description;",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Returns a description with every listing field\", () => {",
+                  "    for (const field of [\"Title:\", \"Category:\", \"Item type:\", \"Brand:\", \"Colour:\", \"Condition:\", \"Material:\",",
+                  "                         \"Printed text/logo:\", \"Visible details:\", \"Flaws visible:\", \"Keywords:\", \"Description:\"]) {",
+                  "        pm.expect(text).to.include(field);",
+                  "    }",
+                  "});",
+                  "",
+                  "pm.test(\"Turns black-puffer_jacket.png into a title\", () => pm.expect(text).to.include(\"Title: black puffer jacket\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/generate-description",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": "fixtures/black-puffer_jacket.png"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "From a public image URL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const text = pm.response.json().description;",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Returns a description with every listing field\", () => {",
+                  "    for (const field of [\"Title:\", \"Category:\", \"Item type:\", \"Brand:\", \"Colour:\", \"Condition:\", \"Material:\",",
+                  "                         \"Printed text/logo:\", \"Visible details:\", \"Flaws visible:\", \"Keywords:\", \"Description:\"]) {",
+                  "        pm.expect(text).to.include(field);",
+                  "    }",
+                  "});",
+                  "",
+                  "pm.test(\"Uses a neutral title when none is given\", () => pm.expect(text).to.include(\"Title: Listing item\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/generate-description",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image_url",
+                  "value": "https://example.com/jacket.jpg",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Neither photo nor URL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Explains the problem\", () => pm.expect(pm.response.json().detail).to.equal(\"Provide exactly one of image or image_url.\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/generate-description",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "title",
+                  "value": "Jacket",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Both photo and URL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Explains the problem\", () => pm.expect(pm.response.json().detail).to.equal(\"Provide exactly one of image or image_url.\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/generate-description",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image_url",
+                  "value": "https://example.com/jacket.jpg",
+                  "type": "text"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": "fixtures/black-puffer_jacket.png"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "URL pointing at localhost (SSRF guard)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Explains the problem\", () => pm.expect(pm.response.json().detail).to.equal(\"Local and loopback hosts are not allowed.\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/generate-description",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image_url",
+                  "value": "http://127.0.0.1/admin.png",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "URL pointing at a private network address",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Explains the problem\", () => pm.expect(pm.response.json().detail).to.equal(\"Private or reserved IP addresses are not allowed.\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/generate-description",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image_url",
+                  "value": "http://192.168.1.10/a.png",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Non-http URL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Explains the problem\", () => pm.expect(pm.response.json().detail).to.equal(\"Provide a valid http(s) URL.\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/generate-description",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image_url",
+                  "value": "ftp://example.com/jacket.jpg",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Text file sent as a photo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Explains the problem\", () => pm.expect(pm.response.json().detail).to.equal(\"Only image uploads are allowed.\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/generate-description",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": "fixtures/not-an-image.txt"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Title over 80 characters",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Explains the problem\", () => pm.expect(pm.response.json().detail).to.equal(\"Title must be 80 characters or fewer.\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/generate-description",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "title",
+                  "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                  "type": "text"
+                },
+                {
+                  "key": "image_url",
+                  "value": "https://example.com/a.jpg",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "More than 10 tags",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Explains the problem\", () => pm.expect(pm.response.json().detail).to.equal(\"No more than 10 tags are allowed.\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/generate-description",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "tags",
+                  "value": "tag0,tag1,tag2,tag3,tag4,tag5,tag6,tag7,tag8,tag9,tag10",
+                  "type": "text"
+                },
+                {
+                  "key": "image_url",
+                  "value": "https://example.com/a.jpg",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Upload",
+      "description": "POST /upload stores validated photos.",
+      "item": [
+        {
+          "name": "Upload one photo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Returns one stored file with a de-duplicated name\", () => {",
+                  "    const media = pm.response.json().media;",
+                  "    pm.expect(media).to.be.an(\"array\").with.lengthOf(1);",
+                  "    pm.expect(media[0]).to.match(/black-puffer_jacket-[0-9a-f]{12}\\.png$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "upload"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "fixtures/black-puffer_jacket.png"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Upload with no files",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Points at the missing files field\", () => {",
+                  "    pm.expect(pm.response.json().detail[0].loc).to.eql([\"body\", \"files\"]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "upload"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Upload a text file",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Refuses non-images\", () => pm.expect(pm.response.json().detail).to.equal(\"Only image uploads are allowed.\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "upload"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "fixtures/not-an-image.txt"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Upload more than 5 files",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Explains the limit\", () => pm.expect(pm.response.json().detail).to.equal(\"No more than 5 files may be uploaded at once.\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "upload"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "fixtures/black-puffer_jacket.png"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "fixtures/black-puffer_jacket.png"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "fixtures/black-puffer_jacket.png"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "fixtures/black-puffer_jacket.png"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "fixtures/black-puffer_jacket.png"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "fixtures/black-puffer_jacket.png"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Remote access",
+      "description": "Calls the API on the machine's network address instead of localhost, where a token is required. The runner starts the server with LISTIFY_API_TOKEN set to the apiToken variable.",
+      "item": [
+        {
+          "name": "Health is open without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{remoteUrl}}/health",
+              "host": [
+                "{{remoteUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          }
+        },
+        {
+          "name": "No token is refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Asks for authentication\", () => pm.expect(pm.response.json().detail).to.equal(\"Authentication required.\"));",
+                  "",
+                  "pm.test(\"Sends the security headers\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"X-Frame-Options\")).to.equal(\"DENY\");",
+                  "    pm.expect(pm.response.headers.get(\"X-Content-Type-Options\")).to.equal(\"nosniff\");",
+                  "    pm.expect(pm.response.headers.get(\"Referrer-Policy\")).to.equal(\"no-referrer\");",
+                  "    pm.expect(pm.response.headers.get(\"Content-Security-Policy\")).to.include(\"frame-ancestors 'none'\");",
+                  "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.equal(\"no-store\");",
+                  "});",
+                  "pm.test(\"Tags the response with a correlation ID\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"X-Correlation-ID\")).to.match(/^[0-9a-f-]{36}$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{remoteUrl}}/generate-description",
+              "host": [
+                "{{remoteUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image_url",
+                  "value": "https://example.com/a.jpg",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Wrong token is refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer not-the-token"
+              }
+            ],
+            "url": {
+              "raw": "{{remoteUrl}}/generate-description",
+              "host": [
+                "{{remoteUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image_url",
+                  "value": "https://example.com/a.jpg",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Bearer token is accepted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const text = pm.response.json().description;",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Returns a description with every listing field\", () => {",
+                  "    for (const field of [\"Title:\", \"Category:\", \"Item type:\", \"Brand:\", \"Colour:\", \"Condition:\", \"Material:\",",
+                  "                         \"Printed text/logo:\", \"Visible details:\", \"Flaws visible:\", \"Keywords:\", \"Description:\"]) {",
+                  "        pm.expect(text).to.include(field);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{apiToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{remoteUrl}}/generate-description",
+              "host": [
+                "{{remoteUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image_url",
+                  "value": "https://example.com/a.jpg",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "X-API-Key header is accepted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const text = pm.response.json().description;",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Returns a description with every listing field\", () => {",
+                  "    for (const field of [\"Title:\", \"Category:\", \"Item type:\", \"Brand:\", \"Colour:\", \"Condition:\", \"Material:\",",
+                  "                         \"Printed text/logo:\", \"Visible details:\", \"Flaws visible:\", \"Keywords:\", \"Description:\"]) {",
+                  "        pm.expect(text).to.include(field);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{remoteUrl}}/generate-description",
+              "host": [
+                "{{remoteUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image_url",
+                  "value": "https://example.com/a.jpg",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Rate limiting",
+      "description": "Run against a server started with LISTIFY_RATE_LIMIT_GENERATIONS_PER_WINDOW=2.",
+      "item": [
+        {
+          "name": "Generation 1 of 2 is let through",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Not rate limited yet\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{rateLimitedUrl}}/generate-description",
+              "host": [
+                "{{rateLimitedUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image_url",
+                  "value": "https://example.com/a.jpg",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Generation 2 of 2 is let through",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Not rate limited yet\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{rateLimitedUrl}}/generate-description",
+              "host": [
+                "{{rateLimitedUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image_url",
+                  "value": "https://example.com/a.jpg",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Generation 3 is refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 429\", () => pm.response.to.have.status(429));",
+                  "pm.test(\"Tells the client when to retry\", () => pm.expect(Number(pm.response.headers.get(\"Retry-After\"))).to.be.at.least(1));",
+                  "pm.test(\"Explains the refusal\", () => pm.expect(pm.response.json().detail).to.equal(\"Rate limit exceeded.\"));",
+                  "",
+                  "pm.test(\"Sends the security headers\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"X-Frame-Options\")).to.equal(\"DENY\");",
+                  "    pm.expect(pm.response.headers.get(\"X-Content-Type-Options\")).to.equal(\"nosniff\");",
+                  "    pm.expect(pm.response.headers.get(\"Referrer-Policy\")).to.equal(\"no-referrer\");",
+                  "    pm.expect(pm.response.headers.get(\"Content-Security-Policy\")).to.include(\"frame-ancestors 'none'\");",
+                  "    pm.expect(pm.response.headers.get(\"Cache-Control\")).to.equal(\"no-store\");",
+                  "});",
+                  "pm.test(\"Tags the response with a correlation ID\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"X-Correlation-ID\")).to.match(/^[0-9a-f-]{36}$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{rateLimitedUrl}}/generate-description",
+              "host": [
+                "{{rateLimitedUrl}}"
+              ],
+              "path": [
+                "generate-description"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image_url",
+                  "value": "https://example.com/a.jpg",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Known defects",
+      "description": "Each request asserts the CORRECT behaviour, so it fails until the defect is fixed. Not part of the CI run; use `python postman/run_api_tests.py --defects` to check progress.",
+      "item": [
+        {
+          "name": "DEF-16: upload response does not reveal server file paths",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Returns file names, not absolute paths on the server\", () => {",
+                  "    for (const item of pm.response.json().media) {",
+                  "        pm.expect(item).to.not.match(/^(\\/|[A-Za-z]:\\\\)/);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "upload"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "fixtures/black-puffer_jacket.png"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "DEF-17: an unknown Host header gets a JSON error",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error comes back as JSON like every other error\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Host",
+                "value": "evil.example.com"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test(\"Responds within 2 seconds\", () => pm.expect(pm.response.responseTime).to.be.below(2000));"
+        ]
+      }
+    }
+  ]
+}
