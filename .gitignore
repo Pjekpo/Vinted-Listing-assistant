@@ -29,3 +29,6 @@ Thumbs.db
 # This is a Python project; avoid committing accidental npm artifacts.
 package-lock.json
 node_modules/
+
+# AWS SAM build output
+.aws-sam/

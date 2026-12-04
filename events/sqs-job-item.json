@@ -1,0 +1,13 @@
+{
+  "Records": [
+    {
+      "messageId": "local-message-1",
+      "receiptHandle": "local",
+      "eventSource": "aws:sqs",
+      "body": "{\"job_id\": \"00000000000000000000000000000000\", \"index\": 0, \"media_key\": \"uploads/missing.png\", \"hints\": {\"title\": \"Test\"}}",
+      "attributes": {
+        "ApproximateReceiveCount": "1"
+      }
+    }
+  ]
+}
