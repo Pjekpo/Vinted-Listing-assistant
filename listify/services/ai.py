@@ -100,10 +100,12 @@ def _generate_with_responses(
         "instructions": SYSTEM_PROMPT,
         "input": [{"role": "user", "content": content}],
         "max_output_tokens": 500,
-        "text": {"verbosity": "low"},
     }
     if model.startswith("gpt-5") or model.startswith("o"):
         request_args["reasoning"] = {"effort": "minimal"}
+    if model.startswith("gpt-5"):
+        # Verbosity is a GPT-5 setting; older models such as gpt-4o-mini reject "low".
+        request_args["text"] = {"verbosity": "low"}
 
     response = client.responses.create(**request_args)
     text = response.output_text.strip()
