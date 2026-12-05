@@ -4,32 +4,55 @@
   <meta charset="utf-8" />
   <title>Listify Vinted Details</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:," />
   <style>
     :root { font-family: Arial, sans-serif; color: #0f172a; background: #f8fafc; }
     body { margin: 0; padding: 24px; }
-    .card { max-width: 720px; margin: 0 auto; background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 8px 24px rgba(15,23,42,0.08); }
+    .card { max-width: 720px; margin: 0 auto 20px; background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 8px 24px rgba(15,23,42,0.08); }
     h1 { margin-top: 0; }
+    h2 { margin: 0 0 4px; font-size: 20px; }
     p { color: #475569; }
-    form { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: flex-end; }
+    .muted { color: #64748b; font-size: 13px; }
+    form, .row { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: flex-end; }
     label { font-size: 14px; color: #334155; display: block; margin-bottom: 4px; }
-    input[type="file"] { padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; width: 100%; }
+    input[type="file"], input[type="password"] { padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; width: 100%; box-sizing: border-box; font: inherit; }
     button { border: none; background: linear-gradient(135deg, #2563eb, #0ea5e9); color: #fff; padding: 12px 18px; border-radius: 10px; cursor: pointer; font-weight: 600; transition: transform 0.1s ease, box-shadow 0.1s ease; }
     button:disabled { opacity: 0.6; cursor: not-allowed; }
     button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 20px rgba(37,99,235,0.25); }
-    .status { margin-top: 16px; color: #dc2626; font-size: 14px; }
+    .status { margin-top: 16px; color: #dc2626; font-size: 14px; min-height: 1em; }
+    .status.ok { color: #0f766e; }
     .output-wrap { margin-top: 16px; }
     .output-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
     .output-label { font-size: 14px; color: #334155; font-weight: 600; }
     .copy-btn { background: #0f172a; padding: 10px 14px; }
     .copy-btn:hover:not(:disabled) { box-shadow: 0 10px 20px rgba(15,23,42,0.2); }
     textarea.output { width: 100%; box-sizing: border-box; resize: vertical; margin-top: 0; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 16px; border-radius: 10px; min-height: 220px; font: inherit; line-height: 1.5; color: #0f172a; }
+    textarea.output.small { min-height: 160px; }
     .preview { margin-top: 12px; max-width: 320px; border-radius: 10px; border: 1px solid #cbd5e1; display: none; }
+    .badge { font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: #e2e8f0; color: #334155; }
+    .badge.succeeded { background: #ccfbf1; color: #0f766e; }
+    .badge.failed { background: #fee2e2; color: #b91c1c; }
+    .result { border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 16px; }
+    .result-name { font-weight: 600; overflow-wrap: anywhere; }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
-  <div class="card">
+  <div class="card" id="token-card">
     <h1>Generate Vinted Listing Details</h1>
-    <p>Upload one image and get a copy-ready details block based on what is visible in the photo.</p>
+    <p>Upload photos and get copy-ready listing details based on what is visible in each one.</p>
+    <div class="row">
+      <div>
+        <label for="token">API token</label>
+        <input id="token" type="password" autocomplete="off" placeholder="Needed when the app is online" />
+      </div>
+      <div><button type="button" id="token-btn">Save token</button></div>
+    </div>
+    <div class="muted" id="mode">Checking connection...</div>
+  </div>
+
+  <div class="card">
+    <h2>One photo</h2>
     <form id="desc-form">
       <div>
         <label for="image">Image *</label>
@@ -49,77 +72,281 @@
       <textarea class="output" id="output" aria-live="polite" readonly placeholder="Your listing details will appear here."></textarea>
     </div>
   </div>
+
+  <div class="card">
+    <h2>Batch</h2>
+    <p class="muted" id="batch-help">Pick several photos. Each one becomes its own listing, processed in the background.</p>
+    <form id="batch-form">
+      <div>
+        <label for="batch-images">Images *</label>
+        <input id="batch-images" type="file" accept="image/*" multiple required />
+      </div>
+      <div>
+        <button type="submit" id="batch-btn">Start batch</button>
+      </div>
+    </form>
+    <div class="status" id="batch-status" aria-live="polite"></div>
+    <div id="batch-results"></div>
+  </div>
+
   <script>
+    const TOKEN_KEY = 'listify-api-token';
+    const UPLOAD_CHUNK = 5;
+    const POLL_MS = 3000;
+    const POLL_LIMIT_MS = 10 * 60 * 1000;
+
+    const tokenInput = document.getElementById('token');
+    const tokenButton = document.getElementById('token-btn');
+    const modeEl = document.getElementById('mode');
     const form = document.getElementById('desc-form');
     const statusEl = document.getElementById('status');
     const outputEl = document.getElementById('output');
     const previewEl = document.getElementById('preview');
     const button = document.getElementById('submit-btn');
     const copyButton = document.getElementById('copy-btn');
+    const batchForm = document.getElementById('batch-form');
+    const batchInput = document.getElementById('batch-images');
+    const batchButton = document.getElementById('batch-btn');
+    const batchStatus = document.getElementById('batch-status');
+    const batchResults = document.getElementById('batch-results');
+    const batchHelp = document.getElementById('batch-help');
+
+    let config = null;
+
+    function readToken() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } }
+    function storeToken(value) {
+      try { value ? localStorage.setItem(TOKEN_KEY, value) : localStorage.removeItem(TOKEN_KEY); } catch { /* storage unavailable */ }
+    }
+
+    function setStatus(el, message, ok = false) {
+      el.textContent = message || '';
+      el.classList.toggle('ok', ok);
+    }
+
+    function mb(bytes) { return `${Math.round(bytes / 100000) / 10} MB`; }
 
     function getTitleHint(file) {
       if (!file?.name) return 'Listing item';
-      return file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Listing item';
+      return file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 80) || 'Listing item';
     }
 
-    function showPreview(file) {
-      if (!file) { previewEl.style.display = 'none'; return; }
-      const reader = new FileReader();
-      reader.onload = e => { previewEl.src = e.target.result; previewEl.style.display = 'block'; };
-      reader.readAsDataURL(file);
+    function detailText(detail) {
+      if (!detail) return '';
+      if (typeof detail === 'string') return detail;
+      if (Array.isArray(detail)) return detail.map(d => d.msg || String(d)).join('; ');
+      return String(detail);
     }
 
+    async function api(path, options = {}) {
+      const headers = { ...(options.headers || {}) };
+      const token = tokenInput.value.trim();
+      if (token) headers['X-API-Key'] = token;
+      const res = await fetch(path, { ...options, headers });
+      let body = null;
+      try { body = await res.json(); } catch { body = null; }
+      if (res.status === 401 || res.status === 403) {
+        modeEl.textContent = 'Enter a valid API token to use the app.';
+        throw new Error(detailText(body?.detail) || 'Enter a valid API token.');
+      }
+      if (!res.ok) throw new Error(detailText(body?.detail) || `Request failed (${res.status}).`);
+      return body;
+    }
+
+    async function loadConfig() {
+      try {
+        config = await api('/config');
+        const where = config.storage === 's3' ? 'AWS (photos go straight to S3, batches run on SQS + Lambda)' : 'local';
+        modeEl.textContent = `Connected: ${where}. Max photo size ${mb(config.max_upload_bytes)}, up to ${config.max_batch_items} photos per batch.`;
+        batchHelp.textContent = `Pick up to ${config.max_batch_items} photos. Each one becomes its own listing, processed in the background.`;
+      } catch (err) {
+        config = null;
+      }
+      return config;
+    }
+
+    async function requireConfig() {
+      if (config) return config;
+      if (await loadConfig()) return config;
+      throw new Error('Could not connect. Check your API token.');
+    }
+
+    function checkSizes(files) {
+      const tooBig = files.filter(f => f.size > config.max_upload_bytes);
+      if (tooBig.length) throw new Error(`${tooBig.map(f => f.name).join(', ')} is over ${mb(config.max_upload_bytes)}.`);
+    }
+
+    // Returns one stored media key per file, in order.
+    async function uploadFiles(files) {
+      checkSizes(files);
+      if (config.storage === 's3') {
+        const { uploads } = await api('/uploads/presign', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ files: files.map(f => ({ filename: f.name, content_type: f.type || 'application/octet-stream' })) }),
+        });
+        await Promise.all(uploads.map(async (upload, i) => {
+          const data = new FormData();
+          Object.entries(upload.fields).forEach(([key, value]) => data.append(key, value));
+          data.append('file', files[i]);
+          const res = await fetch(upload.url, { method: 'POST', body: data });
+          if (!res.ok) throw new Error(`Upload of ${files[i].name} failed (${res.status}).`);
+        }));
+        return uploads.map(u => u.media_key);
+      }
+      const keys = [];
+      for (let i = 0; i < files.length; i += UPLOAD_CHUNK) {
+        const data = new FormData();
+        files.slice(i, i + UPLOAD_CHUNK).forEach(f => data.append('files', f));
+        const { media } = await api('/upload', { method: 'POST', body: data });
+        keys.push(...media);
+      }
+      return keys;
+    }
+
+    async function copyText(text, statusTarget) {
+      try {
+        await navigator.clipboard.writeText(text);
+        setStatus(statusTarget, 'Copied to clipboard.', true);
+      } catch {
+        setStatus(statusTarget, 'Copy failed. Select the text and copy it manually.');
+      }
+    }
+
+    // ---- token
+    tokenInput.value = readToken();
+    tokenButton.addEventListener('click', async () => {
+      storeToken(tokenInput.value.trim());
+      config = null;
+      modeEl.textContent = 'Checking connection...';
+      await loadConfig();
+    });
+
+    // ---- single photo
     form.image.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
-      showPreview(file);
+      if (!file) { previewEl.style.display = 'none'; return; }
+      const reader = new FileReader();
+      reader.onload = ev => { previewEl.src = ev.target.result; previewEl.style.display = 'block'; };
+      reader.readAsDataURL(file);
     });
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      statusEl.style.color = '#dc2626';
-      statusEl.textContent = '';
+      setStatus(statusEl, '');
       outputEl.value = '';
       copyButton.disabled = true;
       button.disabled = true;
       button.textContent = 'Generating...';
 
       const file = form.image.files?.[0];
-      if (!file) {
-        statusEl.textContent = 'Please choose an image.';
-        button.disabled = false;
-        button.textContent = 'Generate Details';
-        return;
-      }
-
-      const data = new FormData();
-      data.append('title', getTitleHint(file));
-      data.append('image', file);
-
       try {
-        const res = await fetch('/generate-description', { method: 'POST', body: data });
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.detail || 'Request failed');
+        if (!file) throw new Error('Please choose an image.');
+        await requireConfig();
+        const data = new FormData();
+        data.append('title', getTitleHint(file));
+        if (config.storage === 's3') {
+          const [mediaKey] = await uploadFiles([file]);
+          data.append('media_key', mediaKey);
+        } else {
+          checkSizes([file]);
+          data.append('image', file);
+        }
+        const json = await api('/generate-description', { method: 'POST', body: data });
         outputEl.value = json.description || '(No details returned)';
         copyButton.disabled = !outputEl.value.trim();
       } catch (err) {
-        statusEl.textContent = err.message || String(err);
+        setStatus(statusEl, err.message || String(err));
       } finally {
         button.disabled = false;
         button.textContent = 'Generate Details';
       }
     });
 
-    copyButton.addEventListener('click', async () => {
-      if (!outputEl.value.trim()) return;
+    copyButton.addEventListener('click', () => {
+      if (outputEl.value.trim()) copyText(outputEl.value, statusEl);
+    });
+
+    // ---- batch
+    function renderJob(job, files) {
+      batchResults.replaceChildren();
+      for (const item of job.items) {
+        const wrap = document.createElement('div');
+        wrap.className = 'result';
+
+        const head = document.createElement('div');
+        head.className = 'output-head';
+        const name = document.createElement('div');
+        name.className = 'result-name';
+        name.textContent = files[item.index]?.name || item.media_key;
+        const badge = document.createElement('span');
+        badge.className = `badge ${item.status}`;
+        badge.textContent = item.status;
+        const left = document.createElement('div');
+        left.append(name, ' ', badge);
+        head.append(left);
+
+        if (item.status === 'succeeded') {
+          const copy = document.createElement('button');
+          copy.type = 'button';
+          copy.className = 'copy-btn';
+          copy.textContent = 'Copy';
+          copy.addEventListener('click', () => copyText(item.description || '', batchStatus));
+          head.append(copy);
+        }
+        wrap.append(head);
+
+        if (item.status !== 'pending') {
+          const text = document.createElement('textarea');
+          text.className = 'output small';
+          text.readOnly = true;
+          text.value = item.status === 'succeeded' ? (item.description || '') : (item.error || 'Failed.');
+          wrap.append(text);
+        }
+        batchResults.append(wrap);
+      }
+    }
+
+    batchForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setStatus(batchStatus, '');
+      batchResults.replaceChildren();
+      batchButton.disabled = true;
+      const files = Array.from(batchInput.files || []);
       try {
-        await navigator.clipboard.writeText(outputEl.value);
-        statusEl.style.color = '#0f766e';
-        statusEl.textContent = 'Copied to clipboard.';
+        if (!files.length) throw new Error('Please choose at least one image.');
+        await requireConfig();
+        if (files.length > config.max_batch_items) throw new Error(`Choose ${config.max_batch_items} photos or fewer.`);
+
+        setStatus(batchStatus, `Uploading ${files.length} photo(s)...`, true);
+        const keys = await uploadFiles(files);
+        const job = await api('/jobs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: keys.map((key, i) => ({ media_key: key, title: getTitleHint(files[i]) })) }),
+        });
+
+        const started = Date.now();
+        while (true) {
+          const state = await api(`/jobs/${job.job_id}`);
+          renderJob(state, files);
+          const done = state.succeeded + state.failed;
+          if (state.status.startsWith('completed')) {
+            const failedNote = state.failed ? `, ${state.failed} failed` : '';
+            setStatus(batchStatus, `Done: ${state.succeeded} of ${state.total} ready${failedNote}.`, state.failed === 0);
+            break;
+          }
+          setStatus(batchStatus, `Working... ${done} of ${state.total} done.`, true);
+          if (Date.now() - started > POLL_LIMIT_MS) throw new Error('Still running. Refresh later to check again.');
+          await new Promise(resolve => setTimeout(resolve, POLL_MS));
+        }
       } catch (err) {
-        statusEl.style.color = '#dc2626';
-        statusEl.textContent = 'Copy failed. Select the text and copy it manually.';
+        setStatus(batchStatus, err.message || String(err));
+      } finally {
+        batchButton.disabled = false;
       }
     });
+
+    loadConfig();
   </script>
 </body>
 </html>

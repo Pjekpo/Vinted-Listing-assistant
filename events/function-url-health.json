@@ -1,0 +1,30 @@
+{
+  "version": "2.0",
+  "routeKey": "$default",
+  "rawPath": "/health",
+  "rawQueryString": "",
+  "headers": {
+    "host": "local.lambda-url.eu-west-2.on.aws",
+    "x-forwarded-proto": "https",
+    "x-forwarded-for": "203.0.113.5"
+  },
+  "requestContext": {
+    "accountId": "anonymous",
+    "apiId": "local",
+    "domainName": "local.lambda-url.eu-west-2.on.aws",
+    "domainPrefix": "local",
+    "http": {
+      "method": "GET",
+      "path": "/health",
+      "protocol": "HTTP/1.1",
+      "sourceIp": "203.0.113.5",
+      "userAgent": "curl"
+    },
+    "requestId": "local-request",
+    "routeKey": "$default",
+    "stage": "$default",
+    "time": "04/Dec/2026:00:00:00 +0000",
+    "timeEpoch": 1796342400000
+  },
+  "isBase64Encoded": false
+}
