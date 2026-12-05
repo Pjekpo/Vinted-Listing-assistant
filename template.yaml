@@ -1,0 +1,293 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Listify, the Vinted AI listing assistant. FastAPI on a Lambda container image
+  (function URL), photo uploads to S3, batch listing jobs through SQS with a
+  dead-letter queue, and CloudWatch logs plus an alarm for failed jobs.
+
+Parameters:
+  Stage:
+    Type: String
+    Default: prod
+    AllowedPattern: "^[a-z0-9-]{1,10}$"
+    Description: Deployment stage. Secrets are read from SSM under /listify/<Stage>/.
+  OpenAIModel:
+    Type: String
+    Default: gpt-4o-mini
+  JobMaxAttempts:
+    Type: Number
+    Default: 3
+    MinValue: 1
+    MaxValue: 10
+    Description: Attempts per listing before the message moves to the dead-letter queue.
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: Optional email for the failed-jobs alarm (AWS sends a confirmation email first).
+
+Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Globals:
+  Function:
+    Architectures: [x86_64]
+    MemorySize: 1024
+    Environment:
+      Variables:
+        LISTIFY_STORAGE_BACKEND: s3
+        LISTIFY_S3_BUCKET: !Ref MediaBucket
+        LISTIFY_QUEUE_BACKEND: sqs
+        LISTIFY_SQS_QUEUE_URL: !Ref JobsQueue
+        LISTIFY_SSM_PREFIX: !Sub /listify/${Stage}
+        LISTIFY_MAX_RECEIVE_COUNT: !Ref JobMaxAttempts
+        LISTIFY_MAX_PRESIGNED_UPLOAD_BYTES: "10000000"
+        LISTIFY_ALLOWED_HOSTS: !Sub "*.lambda-url.${AWS::Region}.on.aws"
+        LISTIFY_ALLOWED_ORIGINS: "" # UI is same-origin, so no cross-origin callers are allowed
+        OPENAI_MODEL: !Ref OpenAIModel
+        LOG_FORMAT: json
+        LOG_LEVEL: INFO
+
+Resources:
+  # ---------------------------------------------------------------- storage
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-uploaded-photos
+            Status: Enabled
+            Prefix: uploads/
+            ExpirationInDays: 7
+          - Id: expire-job-results
+            Status: Enabled
+            Prefix: jobs/
+            ExpirationInDays: 30
+          - Id: abort-incomplete-multipart
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+      CorsConfiguration:
+        CorsRules:
+          # Browsers POST photos straight to S3 with presigned forms from the API.
+          - AllowedMethods: [POST]
+            AllowedOrigins: [!Sub "https://*.lambda-url.${AWS::Region}.on.aws"]
+            AllowedHeaders: ["*"]
+            MaxAge: 3000
+
+  MediaBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref MediaBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt MediaBucket.Arn
+              - !Sub "${MediaBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # ----------------------------------------------------------------- queues
+  JobsDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600 # 14 days to inspect and redrive
+      SqsManagedSseEnabled: true
+
+  JobsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      # At least 6x the worker timeout, as AWS recommends for Lambda consumers.
+      VisibilityTimeout: 1800
+      MessageRetentionPeriod: 345600 # 4 days
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt JobsDeadLetterQueue.Arn
+        maxReceiveCount: !Ref JobMaxAttempts
+
+  # -------------------------------------------------------------- functions
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-api
+      Description: Listify FastAPI app (UI, uploads, presigned S3 forms, job API)
+      PackageType: Image
+      ImageConfig:
+        Command: ["listify.aws.handlers.api_handler"]
+      Timeout: 30
+      LoggingConfig:
+        LogGroup: !Ref ApiLogGroup
+      Environment:
+        Variables:
+          # Function URL requests are capped at 6 MB, so bigger photos go via presigned S3 uploads.
+          LISTIFY_MAX_UPLOAD_BYTES: "4000000"
+          OPENAI_TIMEOUT_SECONDS: "25"
+          OPENAI_MAX_RETRIES: "1"
+      FunctionUrlConfig:
+        AuthType: NONE # the app enforces its own API token
+        InvokeMode: BUFFERED
+      Policies:
+        - Statement:
+            - Sid: MediaReadWrite
+              Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub "${MediaBucket.Arn}/*"
+            - Sid: MediaList
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt MediaBucket.Arn
+            - Sid: EnqueueJobItems
+              Effect: Allow
+              Action: sqs:SendMessage
+              Resource: !GetAtt JobsQueue.Arn
+            - Sid: ReadSecrets
+              Effect: Allow
+              Action: [ssm:GetParametersByPath, ssm:GetParameters, ssm:GetParameter]
+              Resource:
+                - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/listify/${Stage}"
+                - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/listify/${Stage}/*"
+            - Sid: DecryptSecretsViaSsm
+              Effect: Allow
+              Action: kms:Decrypt
+              Resource: "*"
+              Condition:
+                StringEquals:
+                  kms:ViaService: !Sub ssm.${AWS::Region}.amazonaws.com
+    Metadata:
+      Dockerfile: Dockerfile
+      DockerContext: .
+      DockerTag: python3.13
+
+  WorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-worker
+      Description: Listify SQS worker that generates one listing per message
+      PackageType: Image
+      ImageConfig:
+        Command: ["listify.aws.handlers.worker_handler"]
+      Timeout: 300
+      LoggingConfig:
+        LogGroup: !Ref WorkerLogGroup
+      Environment:
+        Variables:
+          # SQS handles retries, so each OpenAI call gets one attempt per receive.
+          OPENAI_TIMEOUT_SECONDS: "40"
+          OPENAI_MAX_RETRIES: "0"
+      Events:
+        JobItems:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt JobsQueue.Arn
+            BatchSize: 5
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            ScalingConfig:
+              MaximumConcurrency: 2 # protects the OpenAI rate limit and the bill
+      Policies:
+        - Statement:
+            - Sid: MediaReadWrite
+              Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub "${MediaBucket.Arn}/*"
+            - Sid: MediaList
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt MediaBucket.Arn
+            - Sid: ReadSecrets
+              Effect: Allow
+              Action: [ssm:GetParametersByPath, ssm:GetParameters, ssm:GetParameter]
+              Resource:
+                - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/listify/${Stage}"
+                - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/listify/${Stage}/*"
+            - Sid: DecryptSecretsViaSsm
+              Effect: Allow
+              Action: kms:Decrypt
+              Resource: "*"
+              Condition:
+                StringEquals:
+                  kms:ViaService: !Sub ssm.${AWS::Region}.amazonaws.com
+    Metadata:
+      Dockerfile: Dockerfile
+      DockerContext: .
+      DockerTag: python3.13
+
+  # ------------------------------------------------------------- monitoring
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-api
+      RetentionInDays: 14
+
+  WorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-worker
+      RetentionInDays: 14
+
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: Listify alerts
+
+  AlarmEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties:
+      TopicArn: !Ref AlarmTopic
+      Protocol: email
+      Endpoint: !Ref AlarmEmail
+
+  FailedJobsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-failed-listing-jobs
+      AlarmDescription: >-
+        A listing failed after every retry and is sitting in the dead-letter queue.
+        Check the worker log group, fix the cause, then redrive the DLQ.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt JobsDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+
+Outputs:
+  ApiUrl:
+    Description: Public URL of the web app and API
+    Value: !GetAtt ApiFunctionUrl.FunctionUrl
+  MediaBucketName:
+    Value: !Ref MediaBucket
+  JobsQueueUrl:
+    Value: !Ref JobsQueue
+  DeadLetterQueueUrl:
+    Value: !Ref JobsDeadLetterQueue
+  ApiLogGroupName:
+    Value: !Ref ApiLogGroup
+  WorkerLogGroupName:
+    Value: !Ref WorkerLogGroup
+  FailedJobsAlarmName:
+    Value: !Ref FailedJobsAlarm

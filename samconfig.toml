@@ -1,0 +1,15 @@
+version = 0.1
+
+[default.global.parameters]
+stack_name = "listify-prod"
+
+[default.build.parameters]
+cached = true
+
+[default.deploy.parameters]
+region = "eu-west-2"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = false
+fail_on_empty_changeset = false
+parameter_overrides = "Stage=prod"
+# image_repository and s3_bucket come from the bootstrap stack (see README).

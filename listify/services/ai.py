@@ -183,7 +183,13 @@ def generate_description(
     if not api_key:
         return generate_description_stub(title, brand, condition, material, tags)
 
-    client = OpenAI(api_key=api_key)
+    # Keep the client timeout below the Lambda timeout so failures are reported
+    # cleanly instead of the function being killed mid-request.
+    client = OpenAI(
+        api_key=api_key,
+        timeout=float(os.getenv("OPENAI_TIMEOUT_SECONDS", "25")),
+        max_retries=int(os.getenv("OPENAI_MAX_RETRIES", "1")),
+    )
     model = _get_model()
     if hasattr(client, "responses"):
         return _generate_with_responses(client, model, prompt, image_bytes, image_url)
