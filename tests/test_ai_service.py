@@ -54,6 +54,24 @@ def test_generate_with_responses_returns_output_text():
     assert output == "Title: Black tee"
 
 
+@pytest.mark.parametrize(
+    ("model", "expects_verbosity"),
+    [("gpt-4o-mini", False), ("gpt-4o", False), ("gpt-5-mini", True)],
+)
+def test_verbosity_is_only_sent_to_gpt5_models(model, expects_verbosity):
+    sent = {}
+    response = SimpleNamespace(output_text="Title: Black tee", incomplete_details=None)
+
+    def create(**kwargs):
+        sent.update(kwargs)
+        return response
+
+    client = SimpleNamespace(responses=SimpleNamespace(create=create))
+    _generate_with_responses(client=client, model=model, prompt="prompt", image_bytes=None, image_url="https://example.com/a.jpg")
+
+    assert ("text" in sent) is expects_verbosity
+
+
 def test_generate_with_responses_raises_on_empty_output():
     response = SimpleNamespace(
         output_text="",
