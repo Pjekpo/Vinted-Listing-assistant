@@ -14,7 +14,7 @@ The runner needs Node.js (it uses a global `newman` or falls back to `npx newman
 |---|---|
 | Health and UI | Health, browser UI, docs disabled, security headers |
 | Generate description | Upload and URL inputs, title fallback, SSRF guards, file type, title and tag limits |
-| Upload | Stored file naming, missing files, non-images, the 5-file limit |
+| Upload | Stored file naming, no server paths in responses (DEF-16, fixed), missing files, non-images, the 5-file limit |
 | Remote access | Token required off localhost; Bearer and `X-API-Key` both accepted |
 | Rate limiting | 2 generations allowed, the 3rd gets 429 with `Retry-After` |
-| Known defects | DEF-16 and DEF-17, see the [defect log](https://github.com/Pjekpo/Coach4Improvement/blob/main/docs/DEFECTS.md) |
+| Known defects | DEF-17, see the [defect log](https://github.com/Pjekpo/Coach4Improvement/blob/main/docs/DEFECTS.md) |

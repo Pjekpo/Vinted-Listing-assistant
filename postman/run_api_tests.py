@@ -9,7 +9,6 @@ Needs Node.js for Newman (fetched with npx on first run).
 """
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import socket
@@ -47,7 +46,7 @@ def start_server(port: int, media_dir: Path, allowed_hosts: list[str], **extra: 
         "OPENAI_API_KEY": "",
         "LISTIFY_MEDIA_DIR": str(media_dir),
         "LISTIFY_API_TOKEN": API_TOKEN,
-        "LISTIFY_ALLOWED_HOSTS": json.dumps(allowed_hosts),
+        "LISTIFY_ALLOWED_HOSTS": ",".join(allowed_hosts),  # comma-separated since the AWS config change
         "LISTIFY_ENABLE_DOCS": "false",
         "LISTIFY_RATE_LIMIT_GENERATIONS_PER_WINDOW": "500",
         "LISTIFY_RATE_LIMIT_UPLOADS_PER_WINDOW": "500",

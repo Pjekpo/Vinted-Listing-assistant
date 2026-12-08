@@ -291,7 +291,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
-                  "pm.test(\"Explains the problem\", () => pm.expect(pm.response.json().detail).to.equal(\"Provide exactly one of image or image_url.\"));"
+                  "pm.test(\"Explains the problem\", () => pm.expect(pm.response.json().detail).to.equal(\"Provide exactly one of image, image_url or media_key.\"));"
                 ]
               }
             }
@@ -329,7 +329,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
-                  "pm.test(\"Explains the problem\", () => pm.expect(pm.response.json().detail).to.equal(\"Provide exactly one of image or image_url.\"));"
+                  "pm.test(\"Explains the problem\", () => pm.expect(pm.response.json().detail).to.equal(\"Provide exactly one of image, image_url or media_key.\"));"
                 ]
               }
             }
@@ -620,6 +620,47 @@
                   "    const media = pm.response.json().media;",
                   "    pm.expect(media).to.be.an(\"array\").with.lengthOf(1);",
                   "    pm.expect(media[0]).to.match(/black-puffer_jacket-[0-9a-f]{12}\\.png$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "upload"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "fixtures/black-puffer_jacket.png"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Upload response gives file names, not server paths (DEF-16, fixed)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Returns file names, not absolute paths on the server\", () => {",
+                  "    for (const item of pm.response.json().media) {",
+                  "        pm.expect(item).to.not.match(/^(\\/|[A-Za-z]:\\\\)/);",
+                  "    }",
                   "});"
                 ]
               }
@@ -1138,47 +1179,6 @@
       "name": "Known defects",
       "description": "Each request asserts the CORRECT behaviour, so it fails until the defect is fixed. Not part of the CI run; use `python postman/run_api_tests.py --defects` to check progress.",
       "item": [
-        {
-          "name": "DEF-16: upload response does not reveal server file paths",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Returns file names, not absolute paths on the server\", () => {",
-                  "    for (const item of pm.response.json().media) {",
-                  "        pm.expect(item).to.not.match(/^(\\/|[A-Za-z]:\\\\)/);",
-                  "    }",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/upload",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "upload"
-              ]
-            },
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                {
-                  "key": "files",
-                  "type": "file",
-                  "src": "fixtures/black-puffer_jacket.png"
-                }
-              ]
-            }
-          }
-        },
         {
           "name": "DEF-17: an unknown Host header gets a JSON error",
           "event": [

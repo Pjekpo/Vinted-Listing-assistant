@@ -100,10 +100,12 @@ def _generate_with_responses(
         "instructions": SYSTEM_PROMPT,
         "input": [{"role": "user", "content": content}],
         "max_output_tokens": 500,
-        "text": {"verbosity": "low"},
     }
     if model.startswith("gpt-5") or model.startswith("o"):
         request_args["reasoning"] = {"effort": "minimal"}
+    if model.startswith("gpt-5"):
+        # Verbosity is a GPT-5 setting; older models such as gpt-4o-mini reject "low".
+        request_args["text"] = {"verbosity": "low"}
 
     response = client.responses.create(**request_args)
     text = response.output_text.strip()
@@ -183,7 +185,13 @@ def generate_description(
     if not api_key:
         return generate_description_stub(title, brand, condition, material, tags)
 
-    client = OpenAI(api_key=api_key)
+    # Keep the client timeout below the Lambda timeout so failures are reported
+    # cleanly instead of the function being killed mid-request.
+    client = OpenAI(
+        api_key=api_key,
+        timeout=float(os.getenv("OPENAI_TIMEOUT_SECONDS", "25")),
+        max_retries=int(os.getenv("OPENAI_MAX_RETRIES", "1")),
+    )
     model = _get_model()
     if hasattr(client, "responses"):
         return _generate_with_responses(client, model, prompt, image_bytes, image_url)

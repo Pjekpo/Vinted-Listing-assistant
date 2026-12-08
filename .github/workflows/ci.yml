@@ -1,72 +1,53 @@
-name: Tests
+name: CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["**"]
   pull_request:
-    branches: [ "main" ]
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  unit-tests:
-    name: Unit tests (pytest)
+  test:
+    name: Unit tests (S3/SQS mocked with moto)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.13"
           cache: pip
-
-      - name: Install package
-        run: pip install -e ".[dev]"
-
-      - name: Run pytest
-        run: python -m pytest --junitxml=test-results/pytest-junit.xml
-
-      - name: Upload pytest report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: pytest-report
-          path: test-results/
-          retention-days: 14
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev,aws]"
+      - run: python -m pytest
 
   api-tests:
     name: Postman API tests (Newman)
-    needs: unit-tests
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.13"
           cache: pip
-
+          cache-dependency-path: pyproject.toml
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-
       - name: Install package and Newman
         run: |
-          pip install -e .
+          pip install -e ".[dev,aws]"
           npm install --global newman@6
-
       # Starts throwaway servers with the OpenAI key blank, so no paid AI call is made.
       - name: Run Postman collection with Newman
         run: python postman/run_api_tests.py
-
       - name: Upload Newman reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -74,3 +55,64 @@ jobs:
           name: newman-reports
           path: postman/results/
           retention-days: 14
+
+  infra:
+    name: Lint CloudFormation / SAM templates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install cfn-lint
+      - run: cfn-lint --regions eu-west-2 -- template.yaml infra/bootstrap.yaml
+
+  docker:
+    name: Build image and test it in the Lambda emulator
+    runs-on: ubuntu-latest
+    env:
+      INVOKE_PATH: 2015-03-31/functions/function/invocations
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Build Lambda container image
+        run: docker build -t listify:ci .
+
+      - name: Start API and worker handlers (Lambda Runtime Interface Emulator)
+        run: |
+          docker run -d --name api -p 9000:8080 \
+            -e LISTIFY_ALLOWED_HOSTS='*.lambda-url.eu-west-2.on.aws' \
+            -e LISTIFY_API_TOKEN=ci-token listify:ci
+          docker run -d --name worker -p 9001:8080 listify:ci listify.aws.handlers.worker_handler
+          for port in 9000 9001; do
+            for i in $(seq 1 30); do
+              curl -s -o /dev/null -d '{}' "http://localhost:$port/$INVOKE_PATH" && break
+              sleep 1
+            done
+          done
+
+      - name: API handler serves function URL events and enforces the token
+        run: |
+          curl -sf -d @events/function-url-health.json "http://localhost:9000/$INVOKE_PATH" | jq -e '.statusCode == 200'
+          curl -sf -d @events/function-url-config-no-token.json "http://localhost:9000/$INVOKE_PATH" | jq -e '.statusCode == 401'
+
+      - name: Worker handler returns a partial batch response
+        run: |
+          curl -sf -d @events/sqs-job-item.json "http://localhost:9001/$INVOKE_PATH" | jq -e '.batchItemFailures == []'
+
+      - name: docker compose end-to-end smoke test
+        run: |
+          echo "LISTIFY_API_TOKEN=ci-token" > .env
+          docker compose up -d --build --wait app
+          pip install requests pillow
+          python scripts/smoke_test.py --url http://localhost:8000 --token ci-token --full
+
+      - name: Container logs
+        if: always()
+        run: |
+          docker logs api || true
+          docker logs worker || true
+          docker compose logs || true

@@ -1,0 +1,126 @@
+name: Deploy to AWS
+
+# Deploys main to AWS with SAM. Authenticates with GitHub OIDC (no AWS keys stored
+# in GitHub). Skips the deploy job until the AWS_DEPLOY_ROLE_ARN repository
+# variable exists, so the repo stays green before AWS is set up.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'eu-west-2' }}
+  STACK_NAME: listify-prod
+  BOOTSTRAP_STACK: listify-bootstrap
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev,aws]"
+      - run: python -m pytest
+
+  api-tests:
+    name: Postman API tests (Newman)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install package and Newman
+        run: |
+          pip install -e ".[dev,aws]"
+          npm install --global newman@6
+      # Starts throwaway servers with the OpenAI key blank, so no paid AI call is made.
+      - name: Run Postman collection with Newman
+        run: python postman/run_api_tests.py
+      - name: Upload Newman reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: newman-reports
+          path: postman/results/
+          retention-days: 14
+
+  deploy:
+    needs: [test, api-tests]
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - uses: aws-actions/setup-sam@v3
+        with:
+          use-installer: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: listify-deploy-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Read ECR repository and artifacts bucket from the bootstrap stack
+        id: bootstrap
+        run: |
+          output() {
+            aws cloudformation describe-stacks --stack-name "$BOOTSTRAP_STACK" \
+              --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text
+          }
+          echo "image_repository=$(output ImageRepositoryUri)" >> "$GITHUB_OUTPUT"
+          echo "artifacts_bucket=$(output ArtifactsBucketName)" >> "$GITHUB_OUTPUT"
+
+      - name: Build container image
+        run: sam build
+
+      - name: Deploy stack
+        env:
+          IMAGE_REPOSITORY: ${{ steps.bootstrap.outputs.image_repository }}
+          ARTIFACTS_BUCKET: ${{ steps.bootstrap.outputs.artifacts_bucket }}
+          ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
+        run: |
+          overrides="Stage=prod"
+          if [ -n "$ALARM_EMAIL" ]; then overrides="$overrides AlarmEmail=$ALARM_EMAIL"; fi
+          sam deploy \
+            --stack-name "$STACK_NAME" \
+            --region "$AWS_REGION" \
+            --image-repository "$IMAGE_REPOSITORY" \
+            --s3-bucket "$ARTIFACTS_BUCKET" \
+            --capabilities CAPABILITY_IAM \
+            --parameter-overrides $overrides \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset
+
+      - name: Smoke test the live deployment
+        run: |
+          url=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text)
+          echo "Deployed to $url" >> "$GITHUB_STEP_SUMMARY"
+          pip install requests pillow
+          python scripts/smoke_test.py --url "$url"
