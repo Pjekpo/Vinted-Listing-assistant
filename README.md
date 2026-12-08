@@ -196,6 +196,10 @@ python -m pytest
 
 S3, SQS and SSM are mocked with moto, so the suite runs without an AWS account. CI also builds the Docker image, invokes both Lambda handlers in the Runtime Interface Emulator, runs the docker-compose smoke test and lints the CloudFormation templates.
 
+## API tests
+
+Postman collection and Newman runner in [`postman/`](postman/README.md). CI runs it on every push and pull request, and the AWS deploy only starts once it passes.
+
 ## Tear down
 
 ```bash

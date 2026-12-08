@@ -34,8 +34,38 @@ jobs:
       - run: pip install -e ".[dev,aws]"
       - run: python -m pytest
 
-  deploy:
+  api-tests:
+    name: Postman API tests (Newman)
     needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install package and Newman
+        run: |
+          pip install -e ".[dev,aws]"
+          npm install --global newman@6
+      # Starts throwaway servers with the OpenAI key blank, so no paid AI call is made.
+      - name: Run Postman collection with Newman
+        run: python postman/run_api_tests.py
+      - name: Upload Newman reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: newman-reports
+          path: postman/results/
+          retention-days: 14
+
+  deploy:
+    needs: [test, api-tests]
     if: vars.AWS_DEPLOY_ROLE_ARN != ''
     runs-on: ubuntu-latest
     steps:
